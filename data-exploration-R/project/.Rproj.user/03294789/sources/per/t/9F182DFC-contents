@@ -1,0 +1,99 @@
+#install.packages('Rtools')
+#install.packages('stats')
+#install.packages('ggplot2')
+#install.packages('tidyverse')
+#install.packages('rpart')
+#install.packages('rpart.plot')
+library(stats)
+library(ggplot2)
+library(tidyverse)
+library(rpart)
+library(rpart.plot)
+
+satysfakcja <- read.csv2("satysfakcja.csv", encoding = "UTF-8")
+str(satysfakcja)
+#Korekta i wybór danych
+saty <- data.frame('Szczęście'=satysfakcja$szczescie,
+                   'Edukacja'=satysfakcja$edukacja,
+                   'Godziny_pracy'=satysfakcja$ileGodzPracuje,
+                   'Płeć'=satysfakcja$plec)
+
+saty$Płeć <- factor(saty$Płeć, levels = c("Mezczyzna", "Kobieta"), labels = c("Mężczyzna", "Kobieta"))
+saty$Szczęście <- factor(saty$Szczęście,
+                         levels = c("Nieszczesliwy", "Dosc szczesliwy", "Bardzo szczesliwy"),
+                         labels = c("Nieszczęśliwy", "Dość szczęśliwy", "Bardzo szczęśliwy"))
+saty$Edukacja <- factor(saty$Edukacja,
+                         levels = c("Szkola zawodowa", "Szkola srednia", "Policealna", "Licencjat", "Magisterium"),
+                         labels = c("Szkoła zawodowa", "Szkoła średnia", "Szkoła policealna", "Licencjat", "Magisterium"))
+
+#Opis danych
+head(saty)
+sapply(saty, typeof)
+sapply(saty, class)
+sapply(saty[, c("Szczęście", "Edukacja", "Płeć")], unique)
+str(saty)
+summary(saty)
+summary(saty[,sapply(saty, is.numeric)])  
+
+##Wykresy
+
+#Pudełko-wąsy
+
+ggplot(saty, aes(x = Szczęście, y = Godziny_pracy, fill = Szczęście)) +
+  geom_boxplot(color = "black", alpha = 0.7) +
+  scale_fill_manual(values = c("Nieszczęśliwy" = "#ff5555", "Dość szczęśliwy" = "#eeff00", "Bardzo szczęśliwy" = "#33ff99")) +
+  labs(title = "Rozkład godzin", x = "", y = "Ilość godzin pracy w ciągu dnia") +
+  theme_bw() + theme(plot.title = element_text(hjust = 0.5), text = element_text(size = 16), axis.text.x = element_blank())
+
+
+#Kolumnowy
+col_saty <- saty %>% group_by(Płeć, Szczęście) %>% summarise(ile =n()) %>% mutate(odset = ile/sum(ile))
+
+ggplot(col_saty,aes(x=Płeć, y=odset, fill=Szczęście)) + geom_col(color="#ffffff") + labs(title = "Rozkład szczęścia u poszczególnych płci", y="") +
+  scale_fill_manual(values = c("Nieszczęśliwy" = "#ff5555", "Dość szczęśliwy" = "#eeff00", "Bardzo szczęśliwy" = "#33ff99")) 
+
+circ_saty <- saty %>% group_by(Edukacja, Szczęście) %>% summarise(ile =n()) %>% mutate(odset = ile/sum(ile))
+ggplot(circ_saty,aes(x=Edukacja, y=odset, fill=Szczęście)) + geom_col(color="#ffffff") +
+  labs(title = "Rozkład szczęścia w poszczególnych grupach edukacji", y="") + scale_fill_brewer(palette = "Set1")
+
+##Analiza danych
+
+#Podział na treningowe i testowe
+set.seed(123456789)
+los <- sample(1:nrow(saty), 0.9 * nrow(saty))  # Losowy podział danych
+trening <- saty[los,] 
+test <- saty[-los,]
+
+#Drzewo regresyjne - budowa
+bud_drzewa <- rpart(Szczęście ~ Płeć + Godziny_pracy + Edukacja, data = trening, parms = list(split="information"), control=rpart.control(cp=.003))
+printcp(bud_drzewa)
+#bud_drzewa
+
+#Drzewo regresyjne - wizulaizacja
+rpart.plot(
+  bud_drzewa,          # Model drzewa do wizualizacji
+    type = 2,              # Prostszy styl wykresu
+    extra = 101,           # Wyświetlanie numerów węzłów i liczby obserwacji
+    under = TRUE,          # Tekst pod węzłami
+    fallen.leaves = TRUE,  # Liście na dole
+    cex = 0.8,              # Skalowanie tekstu
+    branch.lty = 1,        # Typ linii węzłów
+    branch = 0.8,          # Grubość linii węzłów
+    box.palette = "Blues", # Kolor węzłów
+    shadow.col = "gray",   # Cień wokół boxów
+    nn = TRUE)
+
+#Trafność drzewa decyzyjnego na podstawie zbioru testowego
+predi <- predict(bud_drzewa, newdata = test, type = "class")
+a <- table(predi, test$Szczęście)
+a
+accur <- function(x){sum(diag(x))/sum(rowSums(x))*100}
+accur(a)
+
+#Prognaoza dla przykładowych danych
+przyklad1<- data.frame(Płeć = "Mężczyzna",Godziny_pracy = 8, Edukacja = "Licencjat")
+prognozy1 <- predict(bud_drzewa, newdata = przyklad1)
+prognozy1
+przyklad2<- data.frame(Płeć = "Kobieta",Godziny_pracy = 10, Edukacja = "Magisterium")
+prognozy2 <- predict(bud_drzewa, newdata = przyklad2)
+prognozy2
